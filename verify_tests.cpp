@@ -319,11 +319,11 @@ static void TestEnvelope() {
                                           envB.Phase() < 6.2832f);
   envB.SetPhase(-0.5);
   CHECK("SetPhase wraps negatives", envB.Phase() > 5.5f);
-  CHECK("walk/run/sprint/zipline align eligible",
+  CHECK("walk/run/sprint align eligible while zipline uses its own frequency",
         IsPhaseAlignEligible(GaitWalk, false, false) &&
             IsPhaseAlignEligible(GaitRun, false, false) &&
             IsPhaseAlignEligible(GaitSprint, false, false) &&
-            IsPhaseAlignEligible(GaitZipline, false, false));
+            !IsPhaseAlignEligible(GaitZipline, false, false));
   CHECK("idle not align eligible",
         !IsPhaseAlignEligible(GaitIdle, false, false));
   CHECK("to-idle not align eligible",
@@ -1628,6 +1628,73 @@ static void TestGaitFrequencyTransition() {
   CHECK("fast gait cadence policy leaves stop-release frequency frozen", stop.freqEnv == 3.6f);
 }
 
+static void TestZiplineConfiguredFrequency() {
+  printf("[ZIPLINE CONFIGURED FREQUENCY]\n");
+  for (const char *clip : {"A_actor_lady_interact_zipline_sp_01",
+                          "A_actor_lady_interact_zipline_sp_02",
+                          "A_actor_girl_interact_zipline_sp_01"}) {
+    GaitTimingSample timing;
+    timing.Observe(ClassifyClipNameFull(clip));
+    CHECK("zipline is accepted without treating its long loop as a stride clock",
+          ClassifyClipName(clip) == GaitZipline && !timing.CanTrack(GaitZipline) &&
+          !IsPhaseAlignEligible(GaitZipline, false, false));
+    GaitParam gp;
+    gp.frequencyHz = 3.0f;
+    FreqCache cache;
+    cache.Put("chr_zipline", GaitZipline, 1.0f/3.0f, gp.frequencyHz);
+    FreqLockState state;
+    state.lastGait = GaitZipline;
+    state.cfgHz = gp.frequencyHz;
+    state.useHz = 1.0f/3.0f;
+    CHECK("zipline target ignores an existing one-third-Hz fit",
+          Near(FreqLockTargetHz(state, gp, GaitZipline), 3.0f));
+    FreqLockPrepare(state, gp, GaitZipline, cache, "chr_zipline");
+    CHECK("zipline preparation discards its invalid cached stride fit",
+          Near(state.useHz, 3.0f) && !cache.Find("chr_zipline", GaitZipline));
+    bool noTiming = true;
+    for (int sample = 0; sample < 400; sample++) {
+      // Captured zipline clips last six seconds: the old 2x mapping
+      // incorrectly converges to 2/6 Hz instead of the configured 3 Hz.
+      const float norm = fmodf(sample * .05f / 6.0f, 1.0f);
+      noTiming &= !FreqLockTick(state, gp, clip, norm, 1000 + sample * 50,
+                               GaitZipline, cache, "chr_zipline");
+    }
+    CHECK("six-second zipline loop cannot pull 3 Hz down to one-third Hz",
+          noTiming && !state.measValid && Near(FreqLockTargetHz(state, gp, GaitZipline), 3.0f));
+    for (float configuredHz : {1.3f, 3.0f, 4.5f}) {
+      gp.frequencyHz = configuredHz;
+      CHECK("zipline manual frequency remains authoritative",
+            Near(FreqLockTargetHz(state, gp, GaitZipline), configuredHz));
+    }
+  }
+  bool respondsQuickly = true, configuredPhaseRate = true;
+  for (int fps : {20, 60, 144}) {
+    for (float configuredHz : {1.3f, 3.0f, 4.5f}) {
+      LocomotionEnvelope envelope;
+      envelope.freqEnv = 1.0f/3.0f;
+      FreqTransitionState transition;
+      for (int frame = 0; frame < 5*fps; frame++) {
+        envelope.SetPhaseTracking(IsPhaseAlignEligible(GaitZipline, false, false), 0);
+        const float tau = SelectGaitFrequencyTau(transition, GaitZipline,
+            IsGaitFrequencyTransitionEligible(GaitZipline, false, false),
+            envelope.Frequency(), configuredHz, 1.0f);
+        const double before = envelope.phase;
+        envelope.AdvanceDt(1.0f/fps, .2f, .2f, configuredHz, false, .5f, 1, tau);
+        if (frame == (int)ceilf(.35f * fps) - 1)
+          respondsQuickly &= fabsf(envelope.Frequency() - configuredHz) <
+              fabsf(configuredHz - 1.0f/3.0f) * .055f;
+        if (frame >= 4*fps) {
+          double delta = envelope.phase - before;
+          if (delta < 0) delta += 6.28318530717959;
+          configuredPhaseRate &= fabs(delta * fps / 6.28318530717959 - configuredHz) < .02;
+        }
+      }
+    }
+  }
+  CHECK("zipline retains prompt cadence transitions across frame rates", respondsQuickly);
+  CHECK("zipline actual phase speed follows configured Hz without slow PLL drag", configuredPhaseRate);
+}
+
 static void TestFreqLock() {
   printf("[FREQ-LOCK]\n");
   const char *clip = "run_loop";
@@ -1641,9 +1708,9 @@ static void TestFreqLock() {
   for (int gait = GaitWalk; gait <= GaitZipline; gait++) {
     GaitTimingSample stable;
     stable.Observe(ClassifyClipNameFull(loops[gait - GaitWalk]));
-    CHECK("each stable locomotion gait can publish timing", stable.CanTrack(gait));
+    CHECK("only stable ground locomotion publishes stride timing", stable.CanTrack(gait) == (gait != GaitZipline));
     stable.Observe(ClassifyClipNameFull(loops[gait - GaitWalk]));
-    CHECK("same-gait loop blends keep shared state timing", stable.CanTrack(gait));
+    CHECK("same-gait blends preserve ground-only timing eligibility", stable.CanTrack(gait) == (gait != GaitZipline));
     bool nonLoopsBlocked = true, foreignLoopsBlocked = true;
     for (const char *name : nonLoops) {
       GaitTimingSample blended = stable;
@@ -1682,12 +1749,13 @@ static void TestFreqLock() {
             cache.Invalidate("chr_matrix", destination);
           FreqLockState state;
           FreqLockPrepare(state, from, source, cache, "chr_matrix");
-          float expected = fittedDestination || source != destination ? fitFrom : from.frequencyHz;
+          float expected = source != GaitZipline && (fittedDestination || source != destination)
+                               ? fitFrom : from.frequencyHz;
           cacheSurvives &= Near(state.useHz, expected);
           float beforeSample = FreqLockTargetHz(state, to, destination);
           targetsOwned &= Near(beforeSample, source == destination ? state.useHz : to.frequencyHz);
           FreqLockPrepare(state, to, destination, cache, "chr_matrix");
-          expected = fittedDestination ? fitTo : to.frequencyHz;
+          expected = fittedDestination && destination != GaitZipline ? fitTo : to.frequencyHz;
           onsetOwned &= Near(FreqLockTargetHz(state, to, destination), expected);
           FreqLockPause(state);  // start/transition clip cannot measure
           onsetOwned &= Near(FreqLockTargetHz(state, to, destination), expected) && !state.measValid;
@@ -1699,8 +1767,10 @@ static void TestFreqLock() {
             FreqLockTick(state, to, "stable_loop", norm, 1000 + sample * 50,
                          destination, cache, "chr_matrix");
           }
-          measurementConverges &= state.measValid && Near(state.measHz, fitTo, .001f) &&
-                                 fabsf(state.useHz - fitTo) / fitTo < .0251f;
+          measurementConverges &= destination == GaitZipline
+              ? !state.measValid && Near(state.useHz, to.frequencyHz)
+              : state.measValid && Near(state.measHz, fitTo, .001f) &&
+                    fabsf(state.useHz - fitTo) / fitTo < .0251f;
         }
       }
       printf("  matrix: equal_config=%d fitted_destination=%d (16 gait pairs)\n",
@@ -1709,7 +1779,7 @@ static void TestFreqLock() {
       CHECK("every gait start uses its own cache or configuration", onsetOwned);
       CHECK("gait matrix preserves available source cache", cacheSurvives);
       CHECK("every gait honors manual frequency override", switchesHonored);
-      CHECK("every gait converges on its own loop measurement", measurementConverges);
+      CHECK("ground gaits fit their loop and zipline keeps configured Hz", measurementConverges);
     }
   }
   // A stalled/discontinuous clock must not keep correcting from stale EMA.
@@ -2179,6 +2249,7 @@ int main() {
   TestJumpPhaseAProbe();
   TestJumpInertialSource();
   TestFreqLock();
+  TestZiplineConfiguredFrequency();
   TestGaitFrequencyTransition();
   TestStopRelease();
   TestTransformRecorderPolicy();

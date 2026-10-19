@@ -86,7 +86,7 @@ struct SyntheticMotion {
         c.synthetic.locomotionOnsetActive);
     const float frequencyTau = SelectGaitFrequencyTau(
         c.synthetic.freqTransition, gait,
-        IsPhaseAlignEligible(gait, c.transitionToIdle, c.jumpDetected),
+        IsGaitFrequencyTransitionEligible(gait, c.transitionToIdle, c.jumpDetected),
         envelope.Frequency(), freqTarget, p.envelope.frequencyTauSec);
 
     envelope.Advance(ampTarget, downTarget, freqTarget,

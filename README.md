@@ -300,6 +300,8 @@ Locomotion controls include:
 
 `Idle` remains a native/no-write state in normal product tuning. Unsupported clips may let internal envelopes decay, but they do not compose, write, or replay a synthetic target.
 
+Walk, Run and Sprint can fit frequency and phase to their stride loops. Zipline keeps its configured frequency: its long interaction loop does not use the two-steps-per-loop mapping. Zipline's stored `auto_frequency` and `phase_align` fields do not enable stride fitting or phase tracking.
+
 ### Amplify Native
 
 Amplifies motion already produced by the game through quaternion-delta exponentiation.
@@ -736,7 +738,7 @@ The current verification suite covers, among other areas:
 - automatic Y/Z Jump direction
 - Manager UI/schema/serialization wiring
 
-The Runtime regression suite passes **427 tests with 0 failures**. The release checks also run the Manager official-character migration tests, UI/serialization checks, and a complete Runtime build.
+The Runtime regression suite passes **450 tests with 0 failures**. The release checks also run the Manager official-character migration tests, UI/serialization checks, and a complete Runtime build.
 
 ---
 

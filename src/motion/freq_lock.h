@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include "../config/config_types.h"
+#include "gait_classifier.h"
 
 static constexpr float kFreqEmaAlpha = 0.3f;         // measurement EMA
 static constexpr float kFreqCorrectionStep = 0.2f;   // per-sample pull toward meas
@@ -122,6 +123,13 @@ static inline void FreqLockPause(FreqLockState &f) {
 static inline void FreqLockPrepare(FreqLockState &f, const GaitParam &g,
                                    int gait, FreqCache &cache,
                                    const char *charId) {
+  if (!IsPhaseAlignEligible(gait, false, false)) {
+    cache.Invalidate(charId, gait);
+    f = FreqLockState();
+    f.lastGait = gait;
+    f.cfgHz = f.useHz = g.frequencyHz;
+    return;
+  }
   if (f.lastGait == gait && f.cfgHz == g.frequencyHz) return;
   f = FreqLockState();
   f.lastGait = gait;
@@ -132,7 +140,8 @@ static inline void FreqLockPrepare(FreqLockState &f, const GaitParam &g,
 
 static inline float FreqLockTargetHz(const FreqLockState &f,
                                      const GaitParam &g, int gait) {
-  return g.autoFrequency && f.lastGait == gait && f.cfgHz == g.frequencyHz &&
+  return IsPhaseAlignEligible(gait, false, false) &&
+                 g.autoFrequency && f.lastGait == gait && f.cfgHz == g.frequencyHz &&
                  std::isfinite(f.useHz) && f.useHz > 0.0f
              ? f.useHz : g.frequencyHz;
 }
@@ -177,6 +186,7 @@ static inline bool FreqLockTick(FreqLockState &f, const GaitParam &g,
                                 const char *charId) {
   const float cfgHz = g.frequencyHz;
   FreqLockPrepare(f, g, gait, cache, charId);
+  if (!IsPhaseAlignEligible(gait, false, false)) return false;
   if (!std::isfinite(norm) || norm < 0.0f) {
     FreqLockPause(f);
     return false;

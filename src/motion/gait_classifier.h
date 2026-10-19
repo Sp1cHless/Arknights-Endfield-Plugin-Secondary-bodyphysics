@@ -47,14 +47,21 @@ static bool IsGroundLocomotionOnsetEligible(int gait, bool transitionToIdle,
          !jumpDetected;
 }
 
-// Per-sample phase-tracking eligibility (pure): any accepted locomotion clip
-// that is not a to-idle release and not a jump clip (jump clips map to
-// GaitRun but their normalizedTime is not a locomotion phase reference).
+// Frequency smoothing applies to all accepted locomotion, including zipline.
+static inline bool IsGaitFrequencyTransitionEligible(int gait,
+    bool transitionToIdle, bool jumpDetected) {
+  return IsLocomotionGait(gait) && !transitionToIdle && !jumpDetected;
+}
+
+// The two-step normalizedTime mapping is valid only for ground locomotion.
+// Zipline uses a long interaction loop, not a stride clock: both fitting and
+// PLL must leave its configured frequency alone. Jump clips map to GaitRun
+// but their normalizedTime is not a locomotion phase reference either.
 // Loop-stability (start/stop/_to_ exclusion) is tracked separately via
 // GaitClassification::loopStable.
 static inline bool IsPhaseAlignEligible(int gait, bool transitionToIdle,
                                         bool jumpDetected) {
-  return IsLocomotionGait(gait) && !transitionToIdle && !jumpDetected;
+  return IsGroundLocomotionOnsetEligible(gait, transitionToIdle, jumpDetected);
 }
 
 // normalizedTime belongs to the Animator state, not the heaviest clip.
