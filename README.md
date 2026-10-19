@@ -782,7 +782,7 @@ bilingual ResourceDictionary localization
 self-contained win-x64 publishing
 ```
 
-The current release version is `3.2.0` for both Manager and Runtime DLL metadata. `publish_release.bat` uses this project version for package names by default.
+`publish_release.bat` automatically advances the patch after the last successfully packaged version and synchronizes Manager and Runtime DLL metadata before building. A prepared higher project version is retained on retries, so a failed attempt does not consume another version. An explicit version tag can also be supplied.
 
 ---
 

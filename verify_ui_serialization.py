@@ -214,24 +214,27 @@ require("RecoverInvalidActivePreset(Presets)" in appctx,
 require("if (!Presets.IsSelectablePreset(name))" in appctx,
         "SwitchPreset must reject invalid or missing preset names before writing config")
 
-# The v3.2.0 package includes the motion fixes and Si profile. Manager and
+# Release metadata is advanced by the packaging script. Manager and
 # native PE metadata must identify that same build, and package assembly must
 # stop instead of zipping after a required copy/localization failure.
 manager_project = text("Manager/SecondaryMotion.Manager.csproj")
+release_match = re.search(r"<Version>(\d+\.\d+\.\d+)</Version>", manager_project)
+require(release_match is not None, "Manager must have a valid release version")
+release_number = release_match.group(1)
 for expected in [
-    "<Version>3.2.0</Version>",
-    "<AssemblyVersion>3.2.0.0</AssemblyVersion>",
-    "<FileVersion>3.2.0.0</FileVersion>",
+    f"<AssemblyVersion>{release_number}.0</AssemblyVersion>",
+    f"<FileVersion>{release_number}.0</FileVersion>",
 ]:
-    require(expected in manager_project, "Manager release metadata must be 3.2.0")
+    require(expected in manager_project, "Manager release metadata must match its project version")
 native_version = text("src/version.rc")
+major, minor, patch = release_number.split(".")
 for expected in [
-    "#define SM_VERSION_MAJOR 3",
-    "#define SM_VERSION_MINOR 2",
-    "#define SM_VERSION_PATCH 0",
-    '"Endfield Secondary Motion Tool v3.2.0"',
+    f"#define SM_VERSION_MAJOR {major}",
+    f"#define SM_VERSION_MINOR {minor}",
+    f"#define SM_VERSION_PATCH {patch}",
+    f'"Endfield Secondary Motion Tool v{release_number}"',
 ]:
-    require(expected in native_version, "native release metadata must be 3.2.0")
+    require(expected in native_version, "native release metadata must match Manager")
 official_count = len(json.loads(text("SecondaryMotion/data/characters.default.json"))["characters"])
 require(f"contains {official_count} official character profiles" in text("README.md"),
         "README official profile count must match the packaged DB")

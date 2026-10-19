@@ -20,9 +20,9 @@ if %errorlevel% neq 0 (
     echo [VERIFY] UI/serialization checks FAILED
     exit /b 1
 )
-python -m unittest discover -s tests -p test_package_release.py
+python -m unittest discover -s tests -p test_*release*.py
 if %errorlevel% neq 0 (
-    echo [VERIFY] ZIP packaging checks FAILED
+    echo [VERIFY] Release version or ZIP packaging checks FAILED
     exit /b 1
 )
 

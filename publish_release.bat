@@ -2,21 +2,19 @@
 rem ============================================================
 rem publish_release.bat - build runtime, verify, publish the SINGLE
 rem Manager once, then assemble EN + ZH language packages.
-rem Usage: publish_release.bat [version-tag]   (default: Manager project version)
+rem Usage: publish_release.bat [version-tag]   (default: next successful-release patch)
 rem ============================================================
 setlocal
 
-set "VER=%~1"
+set "VER="
 set "ROOT=%~dp0"
 set "DIST=%ROOT%dist"
 set "DOTNET=%ProgramFiles%\dotnet\dotnet.exe"
 if not exist "%DOTNET%" set "DOTNET=%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe"
-rem Package names must match the built program, regardless of older local zips.
-set "PROJECT_VER="
-for /f %%v in ('powershell -NoProfile -Command "$p=[xml](Get-Content -LiteralPath '%ROOT%Manager\SecondaryMotion.Manager.csproj' -Raw); 'v'+$p.SelectSingleNode('/Project/PropertyGroup/Version').InnerText"') do set "PROJECT_VER=%%v"
-if "%PROJECT_VER%"=="" ( echo [ERROR] Could not read Manager version & exit /b 1 )
-if "%VER%"=="" set "VER=%PROJECT_VER%"
-if not "%VER%"=="%PROJECT_VER%" ( echo [ERROR] Package version must match Manager version %PROJECT_VER% & exit /b 1 )
+rem Synchronize program metadata before building; only successful packages
+rem advance last_version.txt. Failed attempts reuse the prepared version.
+for /f %%v in ('python "%ROOT%tools\prepare_release.py" "%~1"') do set "VER=%%v"
+if "%VER%"=="" ( echo [ERROR] Could not prepare release version & exit /b 1 )
 echo Version: %VER%
 
 echo [1/5] Building runtime (sbm.dll + proxies) ...
